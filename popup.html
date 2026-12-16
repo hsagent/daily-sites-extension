@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ежедневные действия</title>
+    <link rel="stylesheet" href="popup.css">
+    <script src="shared.js" defer></script>
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header class="header">
+        <div class="logo" aria-hidden="true">↻</div>
+        <div>
+          <h1>Ежедневные действия</h1>
+          <p>Три сайта · один запуск</p>
+        </div>
+        <span id="run-status" class="run-status">Готово</span>
+      </header>
+
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+
+      <section aria-labelledby="sites-title">
+        <div class="section-heading">
+          <h2 id="sites-title">Сайты</h2>
+          <span>Выберите для запуска</span>
+        </div>
+        <div id="sites" class="sites"></div>
+        <div class="run-actions">
+          <button id="run-all" class="button primary" type="button">Запустить выбранные</button>
+          <button id="stop-run" class="button secondary" type="button" hidden>Остановить</button>
+        </div>
+      </section>
+
+      <section class="schedule" aria-labelledby="schedule-title">
+        <div class="section-heading">
+          <h2 id="schedule-title">Расписание</h2>
+          <span id="settings-status"></span>
+        </div>
+        <label class="toggle-row">
+          <span>Запускать автоматически каждый день</span>
+          <input id="auto-run" type="checkbox" class="switch" role="switch">
+        </label>
+        <div class="time-row">
+          <label for="daily-time">Время компьютера</label>
+          <input id="daily-time" type="time" required value="09:00" aria-describedby="next-run">
+        </div>
+        <label class="catchup-row">
+          <input id="catch-up" type="checkbox" checked>
+          <span>Выполнить пропущенный запуск при открытии Chrome</span>
+        </label>
+        <p id="next-run" class="next-run">Автозапуск выключен</p>
+        <button id="save-settings" class="button secondary save" type="button">Сохранить настройки</button>
+      </section>
+
+      <section class="journal" aria-labelledby="logs-title">
+        <div class="section-heading">
+          <h2 id="logs-title">Последние события</h2>
+          <button id="refresh-state" class="text-button" type="button">Обновить</button>
+        </div>
+        <ol id="logs" class="logs" aria-live="polite"></ol>
+        <p id="empty-logs" class="empty-logs">Здесь появятся результаты запусков.</p>
+      </section>
+
+      <p class="footer-note">Для входа используйте свой аккаунт GitHub в Chrome. Если потребуется подтверждение, завершите его во вкладке сайта.</p>
+    </main>
+  </body>
+</html>
