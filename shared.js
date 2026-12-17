@@ -7,7 +7,8 @@
   const SITES = Object.freeze([
     {id: 'freegg', name: 'FreeGG', host: 'freegg.app', url: 'https://freegg.app/dashboard/overview', task: 'Выход → вход через GitHub'},
     {id: 'agentrouter', name: 'AgentRouter', host: 'agentrouter.org', url: 'https://agentrouter.org/console', task: 'Выход → вход через GitHub'},
-    {id: 'xingchi', name: 'XingchiAPI', host: 'xingchiapi.com', url: 'https://xingchiapi.com/dashboard', task: 'Ежедневный бонус'}
+    {id: 'xingchi', name: 'XingchiAPI', host: 'xingchiapi.com', url: 'https://xingchiapi.com/dashboard', task: 'Ежедневный бонус'},
+    {id: 'openminds', name: 'OpenMinds', host: 'openminds.one', url: 'https://openminds.one/custom/claim', task: 'Ежедневная награда'}
   ]);
   const DEFAULT_SETTINGS = Object.freeze({enabledSites: SITES.map(site => site.id), autoRun: false, dailyTime: '09:00', catchUp: true});
   const TERMINAL = new Set(['success', 'error', 'cancelled']);

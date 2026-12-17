@@ -31,6 +31,7 @@
     freegg: "Выход → вход через GitHub → проверка бонуса",
     agentrouter: "Выход → вход через GitHub → проверка бонуса",
     xingchi: "Получение бонуса Daily Check-in",
+    openminds: "Получение ежедневной награды",
   };
   let currentState = null;
   let settingsLoaded = false;

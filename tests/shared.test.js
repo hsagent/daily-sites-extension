@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const Core = require('../shared.js');
 test('site URLs allow only exact HTTPS hosts', () => {
   assert.equal(Core.siteForUrl('https://freegg.app/dashboard').id, 'freegg');
+  assert.equal(Core.siteForUrl('https://openminds.one/custom/claim').id, 'openminds');
+  assert.equal(Core.siteById('openminds').url, 'https://openminds.one/custom/claim');
   for (const url of ['http://freegg.app/dashboard', 'https://freegg.app.evil.test/', 'https://evil.test/?freegg.app', 'broken']) assert.equal(Core.siteForUrl(url), undefined);
 });
 test('settings preserve disabled sites while rejecting unknown IDs and invalid times', () => {

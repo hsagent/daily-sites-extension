@@ -258,9 +258,42 @@
     return wait('Жду доступную кнопку получения ежедневного бонуса.');
   }
 
+  function openMindsClaim(doc) {
+    if (pagePath(doc) !== '/custom/claim') return wait('Жду страницу ежедневной награды OpenMinds.');
+    const frame = [...doc.querySelectorAll('iframe')].find(candidate => {
+      try { return new URL(candidate.src, doc.location.href).origin === doc.location.origin && new URL(candidate.src, doc.location.href).pathname === '/claim/'; }
+      catch { return false; }
+    });
+    let claimDoc;
+    try { claimDoc = frame?.contentDocument; } catch { return wait('Жду встроенную форму ежедневной награды OpenMinds.'); }
+    if (!claimDoc?.body) return wait('Жду загрузки формы ежедневной награды OpenMinds.');
+    const heading = [...claimDoc.querySelectorAll('h1, h2, h3')].find(element => /^(?:每日免费额度|daily\s+free\s+quota|daily\s+allowance)$/iu.test(clean(element.textContent)));
+    if (!heading) {
+      if (/登录已过期|login has expired|please log in/iu.test(clean(claimDoc.body.textContent))) {
+        return {kind: 'manual', message: 'Сеанс OpenMinds истёк. Войдите в сайт и нажмите «Продолжить».'};
+      }
+      return wait('Жду карточку ежедневной награды OpenMinds.');
+    }
+    const button = claimDoc.querySelector('#b1');
+    if (!button || !visible(button, claimDoc)) return wait('Жду кнопку получения дневного лимита OpenMinds.');
+    const availableText = clean(claimDoc.querySelector('#avail')?.textContent);
+    const statusText = clean(claimDoc.querySelector('#m1')?.textContent);
+    if (/今日额度已补满|daily\s+quota\s+(?:is\s+)?full|claimed\s+today|已领取/u.test(availableText + ' ' + statusText) || /^明天再来$/u.test(label(button))) {
+      return {kind: 'done', message: 'Ежедневная награда OpenMinds уже получена. Страница показывает, что дневной лимит пополнен.'};
+    }
+    if (disabled(button)) return wait('Кнопка OpenMinds пока недоступна. Жду подтверждение награды.');
+    if (/^(?:领取|claim)$/iu.test(label(button))) {
+      const amount = availableText.match(/(?:可领|claimable)\s*[$＄]\s*(\d+(?:[.,]\d+)?)/iu);
+      if (!amount || Number(amount[1].replace(',', '.')) <= 0) return wait('На странице OpenMinds сейчас нет доступной суммы награды.');
+      return action(button, `Получаю ежедневную награду OpenMinds $${amount[1].replace(',', '.')}.`, undefined);
+    }
+    return wait('Жду доступную кнопку получения OpenMinds.');
+  }
+
   function inspect(siteId, phase, doc, context) {
     if (!doc || !doc.body) return wait('Жду загрузки страницы.');
     if (siteId === 'xingchi') return phase === 'claim' ? claim(doc) : { kind: 'error', message: 'Неизвестный этап получения бонуса.' };
+    if (siteId === 'openminds') return phase === 'claim' ? openMindsClaim(doc) : { kind: 'error', message: 'Неизвестный этап получения награды.'};
     if (siteId === 'freegg' || siteId === 'agentrouter') return phase === 'bonus' ? bonus(siteId, doc, context) : authentication(siteId, phase, doc);
     return { kind: 'error', message: 'Этот сайт не поддерживается.' };
   }

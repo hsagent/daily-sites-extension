@@ -240,6 +240,34 @@ test('signed-out Xingchi requests manual sign-in', () => {
   assert.equal(inspect('xingchi', 'claim', doc).kind, 'manual');
 });
 
+function openMindsPage(frameContents, framePath = '/claim/') {
+  const doc = page(`<iframe src="${framePath}"></iframe>`, 'https://openminds.one/custom/claim');
+  const claimDoc = new JSDOM(frameContents, {url: 'https://openminds.one/claim/'}).window.document;
+  Object.defineProperty(doc.querySelector('iframe'), 'contentDocument', {value: claimDoc});
+  return doc;
+}
+
+test('OpenMinds claims a positive daily amount through its observed embedded form', () => {
+  const doc = openMindsPage('<h2>每日免费额度</h2><span id="avail">可领 $8.03</span><div id="m1"></div><button id="b1">领取</button>');
+  const result = inspect('openminds', 'claim', doc);
+  assert.equal(result.kind, 'action');
+  assert.equal(result.element.id, 'b1');
+  assert.match(result.message, /\$8\.03/u);
+});
+
+test('OpenMinds already claimed state completes without another click', () => {
+  const doc = openMindsPage('<h2>每日免费额度</h2><span id="avail">今日额度已补满</span><div id="m1">已领取</div><button id="b1" disabled>明天再来</button>');
+  const result = inspect('openminds', 'claim', doc);
+  assert.equal(result.kind, 'done');
+  assert.equal(result.element, undefined);
+});
+
+test('OpenMinds waits for a positive amount and ignores unexpected iframe or page', () => {
+  assert.equal(inspect('openminds', 'claim', openMindsPage('<h2>每日免费额度</h2><span id="avail">可领 $0.00</span><button id="b1">领取</button>')).kind, 'wait');
+  assert.equal(inspect('openminds', 'claim', openMindsPage('<h2>每日免费额度</h2><span id="avail">可领 $8.03</span><button id="b1">领取</button>', '/other/')).kind, 'wait');
+  assert.equal(inspect('openminds', 'claim', page('<iframe src="/claim/"></iframe>', 'https://openminds.one/dashboard')).kind, 'wait');
+});
+
 test('loading documents and unsupported phases never report success', () => {
   assert.equal(inspect('xingchi', 'claim', page('<main>Loading…</main>', 'https://xingchiapi.com/dashboard')).kind, 'wait');
   assert.equal(inspect('freegg', 'unknown', page('')).kind, 'error');

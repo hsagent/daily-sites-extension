@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Daily Sites — GitHub и бонус",
-  "version": "1.0.0",
-  "description": "Выход и вход через GitHub на FreeGG и AgentRouter, ежедневный бонус XingchiAPI.",
+  "version": "1.1.0",
+  "description": "Вход через GitHub, ежедневные бонусы и награды на четырёх сайтах.",
   "minimum_chrome_version": "120",
   "permissions": ["storage", "alarms", "tabs"],
-  "host_permissions": ["https://freegg.app/*", "https://agentrouter.org/*", "https://xingchiapi.com/*"],
+  "host_permissions": ["https://freegg.app/*", "https://agentrouter.org/*", "https://xingchiapi.com/*", "https://openminds.one/*"],
   "background": {"service_worker": "background.js"},
   "action": {"default_title": "Ежедневные действия", "default_popup": "popup.html"},
   "content_scripts": [{
@@ -14,7 +14,7 @@
     "world": "MAIN",
     "run_at": "document_start"
   }, {
-    "matches": ["https://freegg.app/*", "https://agentrouter.org/*", "https://xingchiapi.com/*"],
+    "matches": ["https://freegg.app/*", "https://agentrouter.org/*", "https://xingchiapi.com/*", "https://openminds.one/*"],
     "js": ["shared.js", "content/site-actions.js", "content/content.js"],
     "run_at": "document_idle"
   }]
