@@ -48,7 +48,10 @@
   }
   function isTerminal(status) { return TERMINAL.has(status); }
   function validTransition(current, next, siteId) {
-    return !['xingchi', 'openminds', 'api12zx'].includes(siteId) && ((current === 'logout' && next === 'login') || (current === 'login' && next === 'verify') || (current === 'verify' && next === 'bonus'));
+    if (!['freegg', 'agentrouter'].includes(siteId)) return false;
+    if (current === 'verify') return next === (siteId === 'freegg' ? 'wallet' : 'bonus');
+    if (current === 'wallet') return siteId === 'freegg' && next === 'bonus';
+    return (current === 'logout' && next === 'login') || (current === 'login' && next === 'verify');
   }
   return {SITES, DEFAULT_SETTINGS, normalizeSettings, siteById, siteForUrl, localDateKey, scheduledToday, nextDailyAt, shouldCatchUp, isTerminal, validTransition};
 });

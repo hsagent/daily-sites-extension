@@ -4,6 +4,8 @@ const Core = DailyCore;
 const DAILY_ALARM = 'daily-run';
 const HEARTBEAT = 'run-heartbeat';
 const JOB_TIMEOUT = 5 * 60 * 1000;
+const CHECKIN_TIMEOUT = 30_000;
+const LOG_PAGE_WAIT = 10_000;
 let serial = Promise.resolve();
 function enqueue(work) {
   const result = serial.then(work);
@@ -35,6 +37,31 @@ function activeJob(state) { return state.run?.jobs.find(job => job.status === 'r
 function logUrl(job) {
   return job.siteId === 'freegg' ? `https://freegg.app/usage-logs/common?page=${job.bonusPage || 1}&pageSize=100` : 'https://agentrouter.org/console/log';
 }
+async function openLog(state, job, page, message) {
+  job.phase = 'bonus';
+  job.bonusPage = page;
+  job.bonusPageStartedAt = Date.now();
+  job.message = message;
+  log(state, message, job.siteId);
+  await persist(state);
+  await chrome.tabs.update(job.tabId, {url: logUrl(job)});
+}
+async function nextFreeggPage(state, job) {
+  // A late credit appears on page one, even after the scan has moved on.
+  if (job.finalRefresh) {
+    finishJob(state, job, 'error', 'Вход выполнен. После повторной проверки журнала начисление Daily allowance за сегодня не подтверждено.');
+    await persist(state);
+    await pump(state);
+  } else if (job.bonusPage === 1 && !job.firstRefresh) {
+    job.firstRefresh = true;
+    await openLog(state, job, 1, 'Начисление может задерживаться. Обновляю первую страницу журнала.');
+  } else if (job.bonusPage < 10 && !job.bonusExhausted) {
+    await openLog(state, job, job.bonusPage + 1, 'Проверяю страницу ' + (job.bonusPage + 1) + ' журнала FreeGG.');
+  } else {
+    job.finalRefresh = true;
+    await openLog(state, job, 1, 'Последняя проверка свежих записей FreeGG.');
+  }
+}
 function onBonusPage(siteId, rawUrl) {
   try {
     const url = new URL(rawUrl);
@@ -57,6 +84,20 @@ function finishJob(state, job, status, message) {
   job.message = message;
   job.finishedAt = Date.now();
   log(state, message, job.siteId, status === 'error' ? 'error' : status === 'manual' ? 'warning' : 'info');
+}
+async function expireJob(state, job) {
+  if (Date.now() < job.deadline && !(job.siteId === 'api12zx' && Date.now() - job.phaseStartedAt >= CHECKIN_TIMEOUT)) return false;
+  let reason = 'Время ожидания истекло. Проверьте вкладку сайта и повторите запуск.';
+  if (job.phase === 'bonus') reason = 'Вход выполнен; суточное начисление пока не подтверждено журналом.';
+  if (job.siteId === 'api12zx') {
+    reason = job.claimAttempted
+      ? '12ZX API: сайт не подтвердил отметку за 30 секунд после нажатия. Проверьте Dashboard.'
+      : '12ZX API: за 30 секунд не появилась доступная кнопка или отметка за сегодня. Проверьте загрузку Dashboard и вход.';
+  }
+  finishJob(state, job, 'error', reason);
+  await persist(state);
+  await pump(state);
+  return true;
 }
 async function pump(state) {
   if (!state.run || state.run.status !== 'running' || activeJob(state)) return;
@@ -88,7 +129,7 @@ async function pump(state) {
   await persist(state);
 }
 async function dispatch(state, job) {
-  if (job.status !== 'running' || !job.tabId) return;
+  if (job.status !== 'running' || await expireJob(state, job) || !job.tabId) return;
   let tab;
   try { tab = await chrome.tabs.get(job.tabId); }
   catch {
@@ -116,21 +157,18 @@ async function dispatch(state, job) {
     return;
   }
   delete job.githubStartedAt;
-  if (job.phase === 'bonus') {
+  if (job.phase === 'wallet' && Date.now() - job.phaseStartedAt >= 12_000) {
+    await openLog(state, job, 1, 'Кошелёк не загрузился вовремя. Проверяю журнал FreeGG.');
+    return;
+  }
+  if (tab.status === 'loading') return;
+  if (job.phase === 'bonus' && onBonusPage(job.siteId, tab.url)) {
     const requestedPage = job.bonusPage || 1;
-    if (!onBonusPage(job.siteId, tab.url) || job.bonusNavigatedPage !== requestedPage) {
-      job.bonusNavigatedPage = requestedPage;
-      job.bonusPageStartedAt = Date.now();
-      await persist(state);
-      await chrome.tabs.update(job.tabId, {url: logUrl(job)});
-      return;
-    }
-    if (job.siteId === 'freegg' && requestedPage > 1 && urlBonusPage(tab.url) < requestedPage) {
+    if (job.siteId === 'freegg' && !job.bonusExhausted && requestedPage > 1 && urlBonusPage(tab.url) < requestedPage) {
       job.bonusExhausted = true;
       await persist(state);
     }
   }
-  if (tab.status === 'loading') return;
   try {
     await chrome.tabs.sendMessage(job.tabId, {type: 'PAGE_COMMAND', siteId: job.siteId, jobId: job.id, phase: job.phase, todayKey: Core.localDateKey(), claimAttempted: !!job.claimAttempted});
   } catch {
@@ -169,25 +207,21 @@ function contentJob(state, message, sender) {
 async function stepResult(state, message, sender) {
   const job = contentJob(state, message, sender);
   if (!job || message.jobId !== job.id || message.phase !== job.phase) return {accepted: false};
+  if (await expireJob(state, job)) return {accepted: false};
   if (!['wait', 'advance', 'done', 'manual', 'error'].includes(message.kind)) return {accepted: false};
   if (message.kind === 'advance' && !Core.validTransition(job.phase, message.nextPhase, job.siteId)) return {accepted: false};
   if (message.kind === 'done' && job.phase !== (['xingchi', 'openminds', 'api12zx'].includes(job.siteId) ? 'claim' : 'bonus')) return {accepted: false};
   const text = typeof message.message === 'string' ? message.message.slice(0, 500) : 'Жду страницу.';
   if (message.kind === 'wait') {
     if (job.message !== text) { job.message = text; log(state, text, job.siteId); await persist(state); }
-    if (message.claimAttempted && job.phase === 'claim') { job.claimAttempted = true; await persist(state); }
-    if (job.phase === 'bonus' && job.siteId === 'freegg' && Date.now() - (job.bonusPageStartedAt || job.phaseStartedAt) >= 10000) {
-      if ((job.bonusPage || 1) < 10 && !job.bonusExhausted) {
-        job.bonusPage = (job.bonusPage || 1) + 1;
-        job.bonusNavigatedPage = job.bonusPage;
-        job.bonusPageStartedAt = Date.now();
-        await persist(state);
-        await chrome.tabs.update(job.tabId, {url: logUrl(job)});
-      } else {
-        finishJob(state, job, 'error', 'Вход выполнен, но суточное начисление не найдено на первых 10 страницах журнала. Проверьте журнал сайта.');
-        await persist(state);
-        await pump(state);
-      }
+    if (message.claimAttempted && job.phase === 'claim') {
+      if (job.claimAttempted) return {accepted: false};
+      job.claimAttempted = true;
+      if (job.siteId === 'api12zx') job.phaseStartedAt = Date.now();
+      await persist(state);
+    }
+    if (job.phase === 'bonus' && job.siteId === 'freegg' && Date.now() - job.bonusPageStartedAt >= LOG_PAGE_WAIT) {
+      await nextFreeggPage(state, job);
     }
     return {accepted: true};
   }
@@ -196,16 +230,14 @@ async function stepResult(state, message, sender) {
     job.phaseStartedAt = Date.now();
     job.message = text;
     job.contentReloaded = false;
-    log(state, text, job.siteId);
     if (job.phase === 'bonus') {
-      job.bonusPage = 1;
-      job.bonusNavigatedPage = 1;
-      job.bonusPageStartedAt = Date.now();
-      delete job.bonusExhausted;
+      await openLog(state, job, 1, text);
+      return {accepted: true};
     }
+    log(state, text, job.siteId);
     await persist(state);
     // Authentication clicks happen in the content script after this acknowledgement.
-    if (job.phase === 'bonus') await chrome.tabs.update(job.tabId, {url: logUrl(job)});
+    if (job.phase === 'wallet') await chrome.tabs.update(job.tabId, {url: 'https://freegg.app/wallet'});
     return {accepted: true};
   }
   finishJob(state, job, message.kind === 'done' ? 'success' : message.kind, text);
@@ -253,7 +285,8 @@ async function handleMessage(message, sender) {
       state.run.status = 'running';
       delete state.run.finishedAt;
       await persist(state);
-      await dispatch(state, job);
+      if (job.phase === 'bonus') await openLog(state, job, job.bonusPage || 1, 'Возобновляю проверку журнала после входа.');
+      else await dispatch(state, job);
       return view(state);
     }
     case 'OPEN_SITE': {
@@ -296,11 +329,7 @@ chrome.alarms.onAlarm.addListener(alarm => { void enqueue(async () => {
   if (alarm.name === DAILY_ALARM) { await scheduledRun(state); await schedule(state); }
   if (alarm.name === HEARTBEAT) {
     const job = activeJob(state);
-    if (job && Date.now() > job.deadline) {
-      finishJob(state, job, 'error', job.phase === 'bonus' ? 'Вход выполнен; суточное начисление пока не подтверждено журналом.' : 'Время ожидания истекло. Проверьте вкладку сайта и повторите запуск.');
-      await persist(state);
-      await pump(state);
-    } else if (job) await dispatch(state, job);
+    if (job) await dispatch(state, job);
     else await pump(state);
     if (state.settings.autoRun && !await chrome.alarms.get(DAILY_ALARM)) await schedule(state);
   }

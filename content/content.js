@@ -59,6 +59,9 @@
     if (!interval) interval = setInterval(announce, 2000);
     try {
       let plan = SiteActions.inspect(site.id, incoming.phase, document, {todayKey: incoming.todayKey});
+      if (site.id === 'api12zx' && plan.kind === 'wait' && (incoming.claimAttempted || claimedJob === incoming.jobId)) {
+        plan.message = '12ZX API: кнопка нажата. Жду подтверждения отметки за сегодня.';
+      }
       if (plan.kind === 'action' && incoming.phase === 'claim' && (incoming.claimAttempted || claimedJob === incoming.jobId)) {
         plan = {kind: 'wait', message: 'Кнопка получения уже нажата. Жду подтверждения бонуса.'};
       }

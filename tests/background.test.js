@@ -244,6 +244,10 @@ test('authentication success is accepted only after the bonus verification phase
   assert.equal((await worker.result(job, 'advance', { nextPhase: 'verify' })).accepted, true);
   job = await worker.activeJob();
   assert.equal((await worker.result(job, 'done')).accepted, false);
+  assert.equal((await worker.result(job, 'advance', { nextPhase: 'wallet' })).accepted, true);
+  job = await worker.activeJob();
+  assert.equal(worker.tabs.get(job.tabId).url, 'https://freegg.app/wallet');
+  assert.equal((await worker.result(job, 'done')).accepted, false);
   assert.equal((await worker.result(job, 'advance', { nextPhase: 'bonus' })).accepted, true);
   job = await worker.activeJob();
   assert.equal(job.phase, 'bonus');
@@ -259,6 +263,7 @@ test('bonus phase is persisted before navigating to usage logs', { timeout: 4000
     await worker.message('START_RUN', { siteIds: [siteId] });
     await worker.result(await worker.activeJob(), 'advance', { nextPhase: 'login' });
     await worker.result(await worker.activeJob(), 'advance', { nextPhase: 'verify' });
+    if (siteId === 'freegg') await worker.result(await worker.activeJob(), 'advance', {nextPhase: 'wallet'});
     await worker.result(await worker.activeJob(), 'advance', { nextPhase: 'bonus' });
     const navigation = worker.operations.find(operation => operation.type === 'tabs.update' && /usage-logs\/common|\/console\/log/.test(operation.details.url || ''));
     assert.ok(navigation, `${siteId} navigates to the credit verification page`);
@@ -413,6 +418,33 @@ test('startup does not catch up before the chosen time or when catch-up is disab
   }
 });
 
+test('12ZX timeout advances the queue even if the dashboard never loads', async () => {
+  const worker = await createWorker();
+  await worker.message('START_RUN', { siteIds: ['api12zx', 'xingchi'] });
+  const job = await worker.activeJob();
+  worker.tabs.get(job.tabId).status = 'loading';
+  worker.setNow(job.startedAt + 30_000);
+  worker.chrome.alarms.onAlarm.emit({ name: 'run-heartbeat' });
+  assert.equal((await worker.activeJob()).siteId, 'xingchi');
+  assert.match(worker.storage.run.jobs[0].message, /загрузку Dashboard/);
+  assert.equal((await worker.result(job, 'wait', {claimAttempted: true})).accepted, false);
+});
+
+test('12ZX allows time for confirmation after a late click but rejects duplicates', async () => {
+  const worker = await createWorker();
+  await worker.message('START_RUN', { siteIds: ['api12zx'] });
+  const job = await worker.activeJob();
+  worker.setNow(job.startedAt + 25_000);
+  assert.equal((await worker.result(job, 'wait', {claimAttempted: true})).accepted, true);
+  worker.setNow(job.startedAt + 31_000);
+  assert.equal((await worker.result(job, 'wait', {claimAttempted: true})).accepted, false);
+  assert.ok(await worker.activeJob());
+  worker.setNow(job.startedAt + 55_000);
+  assert.equal((await worker.result(job, 'wait')).accepted, false);
+  assert.equal(worker.storage.run.jobs[0].status, 'error');
+  assert.match(worker.storage.run.jobs[0].message, /не подтвердил/);
+});
+
 test('job timeout persists an error and continues the remaining selected sites', { timeout: 4000 }, async () => {
   const worker = await createWorker();
   await worker.message('START_RUN', { siteIds: ['xingchi', 'freegg'] });
@@ -428,12 +460,36 @@ test('job timeout persists an error and continues the remaining selected sites',
   assert.equal(worker.storage.run.jobs[0].status, 'error');
 });
 
+test('FreeGG checks for delayed credits without repeating login if the wallet stalls', async () => {
+  const worker = await createWorker();
+  await worker.message('START_RUN', { siteIds: ['freegg'] });
+  for (const nextPhase of ['login', 'verify', 'wallet']) {
+    await worker.result(await worker.activeJob(), 'advance', {nextPhase});
+  }
+  const wallet = await worker.activeJob();
+  worker.setNow(wallet.phaseStartedAt + 12_000);
+  worker.chrome.alarms.onAlarm.emit({name: 'run-heartbeat'});
+  const job = await worker.activeJob();
+  assert.equal(job.phase, 'bonus');
+  worker.setNow(job.bonusPageStartedAt + 10_000);
+  await worker.result(job, 'wait');
+  const urls = worker.operations.filter(op => op.type === 'tabs.update').map(op => op.details.url);
+  assert.equal(urls.length, 3);
+  assert.equal(urls[1], urls[2]);
+  assert.equal(new URL(urls[2]).searchParams.get('page'), '1');
+  await worker.result(await worker.activeJob(), 'done');
+  assert.equal(worker.storage.run.jobs[0].status, 'success');
+});
+
 test('FreeGG bonus pagination advances through ten pages and stops without a false success', { timeout: 4000 }, async () => {
   const worker = await createWorker();
   await worker.message('START_RUN', { siteIds: ['freegg'] });
-  for (const nextPhase of ['login', 'verify', 'bonus']) {
+  for (const nextPhase of ['login', 'verify', 'wallet', 'bonus']) {
     assert.equal((await worker.result(await worker.activeJob(), 'advance', { nextPhase })).accepted, true);
   }
+  const initial = await worker.activeJob();
+  worker.setNow(initial.bonusPageStartedAt + 10_000);
+  await worker.result(initial, 'wait');
   for (let page = 1; page < 10; page++) {
     const job = await worker.activeJob();
     assert.equal(job.bonusPage, page);
@@ -448,17 +504,21 @@ test('FreeGG bonus pagination advances through ten pages and stops without a fal
   const last = await worker.activeJob();
   worker.setNow(last.bonusPageStartedAt + 10_000);
   assert.equal((await worker.result(last, 'wait')).accepted, true);
+  const refreshed = await worker.activeJob();
+  assert.equal(refreshed.bonusPage, 1);
+  worker.setNow(refreshed.bonusPageStartedAt + 10_000);
+  await worker.result(refreshed, 'wait');
   const ended = await worker.state();
   assert.equal(ended.run.status, 'finished');
   assert.equal(ended.run.jobs[0].status, 'error');
-  assert.match(ended.run.jobs[0].message, /10 страницах/);
-  assert.equal(new URL(worker.tabs.get(last.tabId).url).searchParams.get('page'), '10');
+  assert.match(ended.run.jobs[0].message, /не подтверждено/);
+  assert.equal(new URL(worker.tabs.get(last.tabId).url).searchParams.get('page'), '1');
 });
 
 test('FreeGG client-side search normalization and ensurePageInRange redirect do not cause an infinite reload loop', { timeout: 4000 }, async () => {
   const worker = await createWorker();
   await worker.message('START_RUN', { siteIds: ['freegg'] });
-  for (const nextPhase of ['login', 'verify', 'bonus']) {
+  for (const nextPhase of ['login', 'verify', 'wallet', 'bonus']) {
     assert.equal((await worker.result(await worker.activeJob(), 'advance', { nextPhase })).accepted, true);
   }
   let job = await worker.activeJob();
@@ -473,16 +533,18 @@ test('FreeGG client-side search normalization and ensurePageInRange redirect do 
   assert.equal(countNavs(), navsAfterBonusStart, 'does not reload page 1 when router normalizes query string');
   assert.equal((await worker.activeJob()).bonusPageStartedAt, initialStartedAt);
 
-  // Advance to page 2 after 10s without bonus row
+  // First refresh page 1, then advance to page 2.
   worker.setNow(initialStartedAt + 10_000);
+  await worker.result(job, 'wait');
+  worker.setNow(initialStartedAt + 20_000);
   assert.equal((await worker.result(job, 'wait', { message: 'Still waiting' })).accepted, true);
   job = await worker.activeJob();
   assert.equal(job.bonusPage, 2);
   const navsOnPage2 = countNavs();
-  assert.equal(navsOnPage2, navsAfterBonusStart + 1);
+  assert.equal(navsOnPage2, navsAfterBonusStart + 2);
 
   // Simulate FreeGG ensurePageInRange(1) bouncing page=2 back to page 1 (removing page param)
-  worker.setNow(initialStartedAt + 11_000);
+  worker.setNow(initialStartedAt + 21_000);
   worker.tabs.get(job.tabId).url = 'https://freegg.app/usage-logs/common?pageSize=100';
   worker.chrome.tabs.onUpdated.emit(job.tabId, { url: 'https://freegg.app/usage-logs/common?pageSize=100', status: 'complete' });
   await worker.message('PAGE_READY', { siteId: 'freegg' }, worker.sender(job));
@@ -490,13 +552,17 @@ test('FreeGG client-side search normalization and ensurePageInRange redirect do 
   job = await worker.activeJob();
   assert.equal(job.bonusExhausted, true);
 
-  // Once page 2 wait expires, job terminates cleanly without trying page 3..10
+  // Only one final refresh is allowed after a redirect.
   worker.setNow(job.bonusPageStartedAt + 10_000);
   assert.equal((await worker.result(job, 'wait', { message: 'Still waiting' })).accepted, true);
+  job = await worker.activeJob();
+  assert.equal(job.bonusPage, 1);
+  worker.setNow(job.bonusPageStartedAt + 10_000);
+  await worker.result(job, 'wait');
   const ended = await worker.state();
   assert.equal(ended.run.status, 'finished');
   assert.equal(ended.run.jobs[0].status, 'error');
-  assert.equal(countNavs(), navsOnPage2);
+  assert.equal(countNavs(), navsOnPage2 + 1);
 });
 
 test('persisted phase and tab survive worker suspension and continue without another login', { timeout: 4000 }, async () => {
@@ -516,7 +582,8 @@ test('persisted phase and tab survive worker suspension and continue without ano
   assert.equal(ready.active, true);
   assert.equal(resumedWorker.commands.at(-1).message.phase, 'verify');
   assert.equal(resumedWorker.tabs.size, 1);
-  assert.equal((await resumedWorker.result(resumed, 'advance', { nextPhase: 'bonus' })).accepted, true);
+  assert.equal((await resumedWorker.result(resumed, 'advance', { nextPhase: 'wallet' })).accepted, true);
+  assert.equal((await resumedWorker.result(await resumedWorker.activeJob(), 'advance', { nextPhase: 'bonus' })).accepted, true);
   assert.equal((await resumedWorker.result(await resumedWorker.activeJob(), 'done', { message: 'Credit confirmed after suspension' })).accepted, true);
   assert.equal((await resumedWorker.state()).run.status, 'finished');
 });
@@ -527,7 +594,8 @@ test('phase transitions cannot skip authentication, go backwards or change the c
   for (const [phase, invalidNext, validNext] of [
     ['logout', ['verify', 'bonus', 'claim', undefined], 'login'],
     ['login', ['logout', 'bonus', 'claim'], 'verify'],
-    ['verify', ['logout', 'login', 'claim'], 'bonus'],
+    ['verify', ['logout', 'login', 'claim', 'bonus'], 'wallet'],
+    ['wallet', ['logout', 'login', 'claim', 'verify'], 'bonus'],
   ]) {
     const job = await worker.activeJob();
     assert.equal(job.phase, phase);

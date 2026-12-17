@@ -41,6 +41,19 @@ test('claim clicks once and waits for actual Claimed today confirmation', async 
     assert.equal(fixture.messages.filter(m => m.type === 'STEP_RESULT').at(-1).kind, 'done');
   } finally { fixture.dom.window.close(); }
 });
+test('12ZX replaces the clicked button with a non-interactive check-in badge', async () => {
+  const fixture = createContent('api12zx', '<main><button><svg></svg><span>全站签到</span></button></main>');
+  try {
+    const button = fixture.dom.window.document.querySelector('button');
+    button.addEventListener('click', () => {
+      button.outerHTML = '<div><svg></svg><span>今日已签到</span></div>';
+    });
+    await fixture.command('claim');
+    await fixture.command('claim', {claimAttempted: true});
+    assert.equal(fixture.clicked, 1);
+    assert.equal(fixture.messages.filter(m => m.type === 'STEP_RESULT').at(-1).kind, 'done');
+  } finally { fixture.dom.window.close(); }
+});
 test('persisted claim attempt prevents a repeated click after a document reload', async () => {
   const fixture = createContent('xingchi', '<section><p>Daily Check-in</p><button>Check in for 300</button></section>', {claimAttempted: true});
   try { await fixture.command('claim'); assert.equal(fixture.clicked, 0); }

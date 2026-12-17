@@ -11,6 +11,8 @@
   const CHECK_IN_TITLE = /^(?:daily\s*check[\s-]*in|每日签到|每日簽到|每日打卡|ежедневн(?:ая|ый)\s+(?:отметка|бонус|вход))$/iu;
   const CLAIMED = /^(?:claimed\s*today|checked\s*in\s*today|already\s*(?:claimed|checked\s*in)(?:\s*today)?|今日已签到|今天已签到|已签到|今日已簽到|今日已领取|今日已領取|已领取|сегодня\s*(?:получено|получен)|уже\s*получен(?:о)?(?:\s*сегодня)?|бонус\s*получен)$/iu;
   const CLAIM = /^(?:claim(?:\s+(?:today|now|reward|bonus|daily\s+(?:reward|bonus)))?|check[\s-]*in(?:\s*(?:today|now)|\s+for\s+[\d.,\s]+(?:\s*(?:quota|credits?|tokens?))?)?|daily\s*check[\s-]*in|签到(?:领取)?|立即签到|(?:签到领|簽到領)\s*[\d.,\s]+(?:额度|配额)?|领取(?:奖励|今日奖励)?|每日签到|簽到|получить(?:\s+(?:бонус|награду))?|отметиться)$/iu;
+  const API12ZX_CLAIM = /^(?:(?:今日可领\s*)?(?:全站|立即|每日)?\s*(?:签到|簽到)|(?:(?:platform|daily)\s+)?check[\s-]*in(?:\s+now)?)(?:\s*[+＋]\s*\d+(?:[.,]\d+)?)?$/iu;
+  const API12ZX_CLAIMED = /^(?:今日\s*已\s*(?:签|簽)到?|checked\s+in\s+today|already\s+checked\s+in(?:\s+today)?)$/iu;
 
   function clean(value) {
     return String(value || '').replace(/\s+/gu, ' ').trim();
@@ -182,12 +184,21 @@
     }
     if (phase === 'verify') {
       if (dashboardRoute(siteId, doc) && profileButton(siteId, doc)) {
+        if (siteId === 'freegg') return {kind: 'advance', nextPhase: 'wallet', message: 'Вход подтверждён. Открываю кошелёк FreeGG.'};
         return { kind: 'advance', nextPhase: 'bonus', message: 'Вход подтверждён. Проверяю суточное начисление.' };
       }
       if (signedOut(doc) && doc.querySelector('input[type="password"], input[name="otp"], input[autocomplete="one-time-code"]')) {
         return { kind: 'manual', message: 'Для входа требуется ваше действие. Завершите авторизацию в открытой вкладке и нажмите «Продолжить».' };
       }
       return wait('Жду завершения GitHub OAuth и подтверждения входа в кабинет.');
+    }
+    if (siteId === 'freegg' && phase === 'wallet') {
+      if (signedOut(doc)) return {kind: 'manual', message: 'Для доступа к кошельку войдите в FreeGG и нажмите «Продолжить».'};
+      const main = doc.querySelector('main, [role="main"]');
+      if (/^\/wallet\/?$/u.test(pagePath(doc)) && main && visible(main, doc) && clean(main.textContent) && !main.querySelector('[aria-busy="true"]')) {
+        return {kind: 'advance', nextPhase: 'bonus', message: 'Кошелёк открыт. Проверяю журнал FreeGG.'};
+      }
+      return wait('Жду загрузки кошелька FreeGG.');
     }
     return { kind: 'error', message: 'Неизвестный этап авторизации.' };
   }
@@ -293,17 +304,25 @@
   function api12zxClaim(doc) {
     if (signedOut(doc)) return {kind: 'manual', message: 'Войдите в 12ZX API в открытой вкладке, затем нажмите «Продолжить».'};
     if (!/^\/dashboard(?:\/|$)/u.test(pagePath(doc))) return wait('Жду страницу Dashboard 12ZX API.');
-    const buttons = controls(doc).filter(element => element.tagName !== 'A');
-    const claimed = buttons.filter(element => /^(?:今日已签到|今日已簽到|checked\s*in\s*today|already\s*checked\s*in)$/iu.test(label(element)));
-    if (claimed.length === 1) return {kind: 'done', message: 'Ежедневная отметка 12ZX API уже получена сегодня.'};
-    const available = buttons.filter(element => /^(?:全站签到|全站簽到|platform\s*check[\s-]*in|check\s*in\s*now|立即签到|立即簽到)$/iu.test(label(element)) && !disabled(element));
+    const scope = doc.querySelector('main, [role="main"]') || doc.body;
+    // After check-in the dashboard replaces the button with a static div > svg + span.
+    const buttons = [];
+    for (const el of scope.querySelectorAll('span, button, [role="button"], input[type="button"], input[type="submit"]')) {
+      const text = label(el);
+      const claimed = API12ZX_CLAIMED.test(text);
+      if (!claimed && !API12ZX_CLAIM.test(text)) continue;
+      if (el.closest('a, nav, aside, [role="navigation"], [role="menu"], [role="dialog"], dialog, template') || !visible(el, doc)) continue;
+      if (claimed) return {kind: 'done', message: '12ZX API: отметка за сегодня подтверждена.'};
+      if (el.matches('button, [role="button"], input')) buttons.push(el);
+    }
+    const available = buttons.filter(element => !disabled(element));
     const button = unique(available);
     if (button) return action(button, 'Получаю ежедневную отметку 12ZX API. Жду подтверждения сегодня.');
     if (available.length > 1) return wait('На странице 12ZX API найдено несколько доступных кнопок отметки.');
-    if (buttons.some(element => /^(?:全站签到|全站簽到|platform\s*check[\s-]*in|check\s*in\s*now|立即签到|立即簽到)$/iu.test(label(element)))) {
+    if (buttons.length) {
       return wait('Кнопка ежедневной отметки 12ZX API пока недоступна. Жду подтверждение результата.');
     }
-    return wait('Жду кнопку ежедневной отметки 12ZX API.');
+    return wait('12ZX API: ищу кнопку или подтверждение отметки за сегодня.');
   }
 
   function inspect(siteId, phase, doc, context) {

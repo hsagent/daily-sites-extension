@@ -138,7 +138,9 @@ test('login never treats the stale authenticated dashboard as successful', () =>
 test('GitHub verification requires both cabinet route and authenticated profile', () => {
   assert.equal(inspect('freegg', 'verify', page('<h1>Overview</h1>')).kind, 'wait');
   assert.equal(inspect('freegg', 'verify', page(freeggProfile, 'https://freegg.app/pricing')).kind, 'wait');
-  assert.equal(inspect('freegg', 'verify', page(freeggProfile)).nextPhase, 'bonus');
+  assert.equal(inspect('freegg', 'verify', page(freeggProfile)).nextPhase, 'wallet');
+  assert.equal(inspect('freegg', 'wallet', page(freeggProfile)).kind, 'wait');
+  assert.equal(inspect('freegg', 'wallet', page('<main>Кошелёк</main>', 'https://freegg.app/wallet')).nextPhase, 'bonus');
   assert.equal(inspect('agentrouter', 'verify', page(routerProfile, 'https://agentrouter.org/console')).nextPhase, 'bonus');
 });
 
@@ -285,6 +287,20 @@ test('12ZX API waits for a disabled or unrelated button', () => {
   assert.equal(inspect('api12zx', 'claim', page('<button disabled>全站签到</button>', 'https://api.12zx.net/dashboard')).kind, 'wait');
   assert.equal(inspect('api12zx', 'claim', page('<button>Claim</button>', 'https://api.12zx.net/dashboard')).kind, 'wait');
   assert.equal(inspect('api12zx', 'claim', page('<button>全站签到</button>', 'https://api.12zx.net/login')).kind, 'manual');
+});
+
+test('12ZX detects an existing visible badge and ignores unrelated controls and hidden statuses', () => {
+  const doc = page('<nav><button>Platform check-in</button></nav><main><button>Check-in history</button><button>签到记录</button><div hidden><svg></svg><span>Checked in today</span></div></main>', 'https://api.12zx.net/dashboard');
+  assert.equal(inspect('api12zx', 'claim', doc).kind, 'wait');
+  doc.querySelector('div').hidden = false;
+  assert.equal(inspect('api12zx', 'claim', doc).kind, 'done');
+});
+
+test('12ZX API accepts labels with surrounding amount or status text', () => {
+  const doc = page('<button>今日可领 立即签到 +10</button>', 'https://api.12zx.net/dashboard');
+  assert.equal(inspect('api12zx', 'claim', doc).kind, 'action');
+  doc.querySelector('button').textContent = '今日已签';
+  assert.equal(inspect('api12zx', 'claim', doc).kind, 'done');
 });
 
 test('loading documents and unsupported phases never report success', () => {

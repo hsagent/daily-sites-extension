@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Daily Sites — GitHub и бонус",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Вход через GitHub, ежедневные бонусы и награды на пяти сайтах.",
   "minimum_chrome_version": "120",
   "permissions": ["storage", "alarms", "tabs"],
