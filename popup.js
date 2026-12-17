@@ -32,6 +32,7 @@
     agentrouter: "Выход → вход через GitHub → проверка бонуса",
     xingchi: "Получение бонуса Daily Check-in",
     openminds: "Получение ежедневной награды",
+    api12zx: "Ежедневная отметка",
   };
   let currentState = null;
   let settingsLoaded = false;

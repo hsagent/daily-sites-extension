@@ -290,10 +290,27 @@
     return wait('Жду доступную кнопку получения OpenMinds.');
   }
 
+  function api12zxClaim(doc) {
+    if (signedOut(doc)) return {kind: 'manual', message: 'Войдите в 12ZX API в открытой вкладке, затем нажмите «Продолжить».'};
+    if (!/^\/dashboard(?:\/|$)/u.test(pagePath(doc))) return wait('Жду страницу Dashboard 12ZX API.');
+    const buttons = controls(doc).filter(element => element.tagName !== 'A');
+    const claimed = buttons.filter(element => /^(?:今日已签到|今日已簽到|checked\s*in\s*today|already\s*checked\s*in)$/iu.test(label(element)));
+    if (claimed.length === 1) return {kind: 'done', message: 'Ежедневная отметка 12ZX API уже получена сегодня.'};
+    const available = buttons.filter(element => /^(?:全站签到|全站簽到|platform\s*check[\s-]*in|check\s*in\s*now|立即签到|立即簽到)$/iu.test(label(element)) && !disabled(element));
+    const button = unique(available);
+    if (button) return action(button, 'Получаю ежедневную отметку 12ZX API. Жду подтверждения сегодня.');
+    if (available.length > 1) return wait('На странице 12ZX API найдено несколько доступных кнопок отметки.');
+    if (buttons.some(element => /^(?:全站签到|全站簽到|platform\s*check[\s-]*in|check\s*in\s*now|立即签到|立即簽到)$/iu.test(label(element)))) {
+      return wait('Кнопка ежедневной отметки 12ZX API пока недоступна. Жду подтверждение результата.');
+    }
+    return wait('Жду кнопку ежедневной отметки 12ZX API.');
+  }
+
   function inspect(siteId, phase, doc, context) {
     if (!doc || !doc.body) return wait('Жду загрузки страницы.');
     if (siteId === 'xingchi') return phase === 'claim' ? claim(doc) : { kind: 'error', message: 'Неизвестный этап получения бонуса.' };
     if (siteId === 'openminds') return phase === 'claim' ? openMindsClaim(doc) : { kind: 'error', message: 'Неизвестный этап получения награды.'};
+    if (siteId === 'api12zx') return phase === 'claim' ? api12zxClaim(doc) : { kind: 'error', message: 'Неизвестный этап ежедневной отметки.'};
     if (siteId === 'freegg' || siteId === 'agentrouter') return phase === 'bonus' ? bonus(siteId, doc, context) : authentication(siteId, phase, doc);
     return { kind: 'error', message: 'Этот сайт не поддерживается.' };
   }

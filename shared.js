@@ -8,7 +8,8 @@
     {id: 'freegg', name: 'FreeGG', host: 'freegg.app', url: 'https://freegg.app/dashboard/overview', task: 'Выход → вход через GitHub'},
     {id: 'agentrouter', name: 'AgentRouter', host: 'agentrouter.org', url: 'https://agentrouter.org/console', task: 'Выход → вход через GitHub'},
     {id: 'xingchi', name: 'XingchiAPI', host: 'xingchiapi.com', url: 'https://xingchiapi.com/dashboard', task: 'Ежедневный бонус'},
-    {id: 'openminds', name: 'OpenMinds', host: 'openminds.one', url: 'https://openminds.one/custom/claim', task: 'Ежедневная награда'}
+    {id: 'openminds', name: 'OpenMinds', host: 'openminds.one', url: 'https://openminds.one/custom/claim', task: 'Ежедневная награда'},
+    {id: 'api12zx', name: '12ZX API', host: 'api.12zx.net', url: 'https://api.12zx.net/dashboard', task: 'Ежедневная отметка'}
   ]);
   const DEFAULT_SETTINGS = Object.freeze({enabledSites: SITES.map(site => site.id), autoRun: false, dailyTime: '09:00', catchUp: true});
   const TERMINAL = new Set(['success', 'error', 'cancelled']);
@@ -47,7 +48,7 @@
   }
   function isTerminal(status) { return TERMINAL.has(status); }
   function validTransition(current, next, siteId) {
-    return siteId !== 'xingchi' && ((current === 'logout' && next === 'login') || (current === 'login' && next === 'verify') || (current === 'verify' && next === 'bonus'));
+    return !['xingchi', 'openminds', 'api12zx'].includes(siteId) && ((current === 'logout' && next === 'login') || (current === 'login' && next === 'verify') || (current === 'verify' && next === 'bonus'));
   }
   return {SITES, DEFAULT_SETTINGS, normalizeSettings, siteById, siteForUrl, localDateKey, scheduledToday, nextDailyAt, shouldCatchUp, isTerminal, validTransition};
 });

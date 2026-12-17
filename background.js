@@ -146,7 +146,7 @@ async function startRun(state, siteIds, source = 'manual') {
   if (state.run?.status === 'running') throw new Error('Текущий запуск ещё выполняется. Дождитесь завершения или остановите его.');
   const ids = Array.isArray(siteIds) ? [...new Set(siteIds)].filter(id => Core.siteById(id)) : state.settings.enabledSites;
   if (!ids.length) throw new Error('Выберите хотя бы один сайт.');
-  state.run = {id: crypto.randomUUID(), source, status: 'running', startedAt: Date.now(), jobs: ids.map(siteId => ({id: crypto.randomUUID(), siteId, phase: ['xingchi', 'openminds'].includes(siteId) ? 'claim' : 'logout', status: 'pending', message: 'В очереди.'}))};
+  state.run = {id: crypto.randomUUID(), source, status: 'running', startedAt: Date.now(), jobs: ids.map(siteId => ({id: crypto.randomUUID(), siteId, phase: ['xingchi', 'openminds', 'api12zx'].includes(siteId) ? 'claim' : 'logout', status: 'pending', message: 'В очереди.'}))};
   log(state, source === 'manual' ? 'Запуск кнопкой.' : 'Ежедневный запуск.');
   await persist(state);
   await pump(state);
@@ -171,7 +171,7 @@ async function stepResult(state, message, sender) {
   if (!job || message.jobId !== job.id || message.phase !== job.phase) return {accepted: false};
   if (!['wait', 'advance', 'done', 'manual', 'error'].includes(message.kind)) return {accepted: false};
   if (message.kind === 'advance' && !Core.validTransition(job.phase, message.nextPhase, job.siteId)) return {accepted: false};
-  if (message.kind === 'done' && job.phase !== (['xingchi', 'openminds'].includes(job.siteId) ? 'claim' : 'bonus')) return {accepted: false};
+  if (message.kind === 'done' && job.phase !== (['xingchi', 'openminds', 'api12zx'].includes(job.siteId) ? 'claim' : 'bonus')) return {accepted: false};
   const text = typeof message.message === 'string' ? message.message.slice(0, 500) : 'Жду страницу.';
   if (message.kind === 'wait') {
     if (job.message !== text) { job.message = text; log(state, text, job.siteId); await persist(state); }
@@ -244,7 +244,7 @@ async function handleMessage(message, sender) {
       const job = state.run?.jobs.find(item => item.siteId === message.siteId && item.status === 'manual');
       if (!job) throw new Error('Нет задачи, ожидающей ручного входа.');
       job.status = 'running';
-      if (job.siteId !== 'xingchi' && ['logout', 'login'].includes(job.phase)) job.phase = 'verify';
+      if (!['xingchi', 'openminds', 'api12zx'].includes(job.siteId) && ['logout', 'login'].includes(job.phase)) job.phase = 'verify';
       job.deadline = Date.now() + JOB_TIMEOUT;
       job.phaseStartedAt = Date.now();
       job.message = 'Проверяю завершённый ручной вход.';

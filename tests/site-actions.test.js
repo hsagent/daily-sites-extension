@@ -268,6 +268,25 @@ test('OpenMinds waits for a positive amount and ignores unexpected iframe or pag
   assert.equal(inspect('openminds', 'claim', page('<iframe src="/claim/"></iframe>', 'https://openminds.one/dashboard')).kind, 'wait');
 });
 
+test('12ZX API check-in button is clicked and confirmed in Chinese or English', () => {
+  const chinese = page('<button>全站签到</button>', 'https://api.12zx.net/dashboard');
+  const result = inspect('api12zx', 'claim', chinese);
+  assert.equal(result.kind, 'action');
+  assert.equal(result.element.textContent, '全站签到');
+  chinese.querySelector('button').textContent = '今日已签到';
+  assert.equal(inspect('api12zx', 'claim', chinese).kind, 'done');
+  const english = page('<button>Platform check-in</button>', 'https://api.12zx.net/dashboard');
+  assert.equal(inspect('api12zx', 'claim', english).kind, 'action');
+  english.querySelector('button').textContent = 'Checked in today';
+  assert.equal(inspect('api12zx', 'claim', english).kind, 'done');
+});
+
+test('12ZX API waits for a disabled or unrelated button', () => {
+  assert.equal(inspect('api12zx', 'claim', page('<button disabled>全站签到</button>', 'https://api.12zx.net/dashboard')).kind, 'wait');
+  assert.equal(inspect('api12zx', 'claim', page('<button>Claim</button>', 'https://api.12zx.net/dashboard')).kind, 'wait');
+  assert.equal(inspect('api12zx', 'claim', page('<button>全站签到</button>', 'https://api.12zx.net/login')).kind, 'manual');
+});
+
 test('loading documents and unsupported phases never report success', () => {
   assert.equal(inspect('xingchi', 'claim', page('<main>Loading…</main>', 'https://xingchiapi.com/dashboard')).kind, 'wait');
   assert.equal(inspect('freegg', 'unknown', page('')).kind, 'error');

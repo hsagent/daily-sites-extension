@@ -12,6 +12,7 @@ const siteUrls = {
   agentrouter: 'https://agentrouter.org/console',
   xingchi: 'https://xingchiapi.com/dashboard',
   openminds: 'https://openminds.one/custom/claim',
+  api12zx: 'https://api.12zx.net/dashboard',
 };
 
 function event() {
@@ -290,6 +291,19 @@ test('OpenMinds starts at the claim phase and completion advances to the next si
   assert.equal(state.run.jobs.find(job => job.siteId === 'openminds').status, 'success');
   assert.equal(state.run.jobs.find(job => job.status === 'running').siteId, 'xingchi');
   assert.equal(worker.tabs.get(first.tabId).url, siteUrls.openminds);
+});
+
+test('12ZX API starts at the claim phase and completion advances to the next site', { timeout: 4000 }, async () => {
+  const worker = await createWorker();
+  await worker.message('START_RUN', { siteIds: ['api12zx', 'xingchi'] });
+  const first = await worker.activeJob();
+  assert.equal(first.siteId, 'api12zx');
+  assert.equal(first.phase, 'claim');
+  assert.equal((await worker.result(first, 'advance', { nextPhase: 'login' })).accepted, false);
+  assert.equal((await worker.result(first, 'done', { message: '12ZX check-in confirmed' })).accepted, true);
+  const state = await worker.state();
+  assert.equal(state.run.jobs.find(job => job.siteId === 'api12zx').status, 'success');
+  assert.equal(state.run.jobs.find(job => job.status === 'running').siteId, 'xingchi');
 });
 
 test('STOP_RUN cancels remaining jobs and ignores late page results', { timeout: 4000 }, async () => {
