@@ -9,7 +9,8 @@
     {id: 'agentrouter', name: 'AgentRouter', host: 'agentrouter.org', url: 'https://agentrouter.org/console', task: 'Выход → вход через GitHub'},
     {id: 'xingchi', name: 'XingchiAPI', host: 'xingchiapi.com', url: 'https://xingchiapi.com/dashboard', task: 'Ежедневный бонус'},
     {id: 'openminds', name: 'OpenMinds', host: 'openminds.one', url: 'https://openminds.one/custom/claim', task: 'Ежедневная награда'},
-    {id: 'api12zx', name: '12ZX API', host: 'api.12zx.net', url: 'https://api.12zx.net/dashboard', task: 'Ежедневная отметка'}
+    {id: 'api12zx', name: '12ZX API', host: 'api.12zx.net', url: 'https://api.12zx.net/dashboard', task: 'Ежедневная отметка'},
+    {id: 'turborouter', name: 'TurboRouter', host: 'turborouter.us.ci', url: 'https://turborouter.us.ci/wallet', task: 'Получение ежедневных кредитов'}
   ]);
   const DEFAULT_SETTINGS = Object.freeze({enabledSites: SITES.map(site => site.id), autoRun: false, dailyTime: '09:00', catchUp: true});
   const TERMINAL = new Set(['success', 'error', 'cancelled']);

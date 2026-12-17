@@ -33,6 +33,7 @@
     xingchi: "Получение бонуса Daily Check-in",
     openminds: "Получение ежедневной награды",
     api12zx: "Ежедневная отметка",
+    turborouter: "Получение ежедневных кредитов в кошельке",
   };
   let currentState = null;
   let settingsLoaded = false;

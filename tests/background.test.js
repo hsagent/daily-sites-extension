@@ -13,6 +13,7 @@ const siteUrls = {
   xingchi: 'https://xingchiapi.com/dashboard',
   openminds: 'https://openminds.one/custom/claim',
   api12zx: 'https://api.12zx.net/dashboard',
+  turborouter: 'https://turborouter.us.ci/wallet',
 };
 
 function event() {
@@ -309,6 +310,30 @@ test('12ZX API starts at the claim phase and completion advances to the next sit
   const state = await worker.state();
   assert.equal(state.run.jobs.find(job => job.siteId === 'api12zx').status, 'success');
   assert.equal(state.run.jobs.find(job => job.status === 'running').siteId, 'xingchi');
+});
+
+test('TurboRouter resumes at the wallet after login, keeps claim attempts and continues the queue', async () => {
+  const worker = await createWorker();
+  await worker.message('START_RUN', {siteIds: ['turborouter']});
+  let job = await worker.activeJob();
+  assert.equal(job.phase, 'claim');
+  assert.equal(worker.tabs.get(job.tabId).url, siteUrls.turborouter);
+  assert.equal((await worker.result(job, 'advance', {nextPhase: 'login'})).accepted, false);
+  await worker.result(job, 'wait', {claimAttempted: true});
+  await worker.result(job, 'manual', {message: 'Security check'});
+  worker.tabs.get(job.tabId).url = 'https://turborouter.us.ci/dashboard';
+  await worker.message('RESUME_JOB', {siteId: 'turborouter'});
+  job = await worker.activeJob();
+  assert.equal(job.phase, 'claim');
+  assert.equal(job.claimAttempted, true);
+  assert.equal(worker.tabs.get(job.tabId).url, siteUrls.turborouter);
+  assert.equal((await worker.result(job, 'done')).accepted, true);
+  await worker.message('START_RUN', {siteIds: ['turborouter', 'xingchi']});
+  job = await worker.activeJob();
+  worker.setNow(job.phaseStartedAt + 30_000);
+  worker.chrome.alarms.onAlarm.emit({name: 'run-heartbeat'});
+  assert.equal((await worker.activeJob()).siteId, 'xingchi');
+  assert.match(worker.storage.run.jobs[0].message, /TurboRouter.*30 секунд/);
 });
 
 test('STOP_RUN cancels remaining jobs and ignores late page results', { timeout: 4000 }, async () => {

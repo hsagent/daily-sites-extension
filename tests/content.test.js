@@ -54,6 +54,21 @@ test('12ZX replaces the clicked button with a non-interactive check-in badge', a
     assert.equal(fixture.messages.filter(m => m.type === 'STEP_RESULT').at(-1).kind, 'done');
   } finally { fixture.dom.window.close(); }
 });
+test('TurboRouter claims once and requires the site to confirm success', async () => {
+  const fixture = createContent('turborouter', '<main><div id="daily-free-credits"><button>Claim $20 free credits</button></div></main>');
+  try {
+    await fixture.command('claim');
+    await fixture.command('claim');
+    assert.equal(fixture.clicked, 1);
+    fixture.dom.window.document.querySelector('button').textContent = 'Checked in';
+    await fixture.command('claim');
+    assert.equal(fixture.messages.filter(m => m.type === 'STEP_RESULT').at(-1).kind, 'done');
+  } finally { fixture.dom.window.close(); }
+  const restored = createContent('turborouter', '<div id="daily-free-credits"><button>Claim daily credits</button></div>', {claimAttempted: true});
+  try { await restored.command('claim'); assert.equal(restored.clicked, 0); }
+  finally { restored.dom.window.close(); }
+});
+
 test('persisted claim attempt prevents a repeated click after a document reload', async () => {
   const fixture = createContent('xingchi', '<section><p>Daily Check-in</p><button>Check in for 300</button></section>', {claimAttempted: true});
   try { await fixture.command('claim'); assert.equal(fixture.clicked, 0); }

@@ -8,6 +8,9 @@ test('site URLs allow only exact HTTPS hosts', () => {
   assert.equal(Core.siteById('openminds').url, 'https://openminds.one/custom/claim');
   assert.equal(Core.siteForUrl('https://api.12zx.net/dashboard').id, 'api12zx');
   assert.equal(Core.siteById('api12zx').url, 'https://api.12zx.net/dashboard');
+  assert.equal(Core.siteForUrl('https://turborouter.us.ci/wallet').id, 'turborouter');
+  assert.equal(Core.siteById('turborouter').url, 'https://turborouter.us.ci/wallet');
+  assert.equal(Core.siteForUrl('https://turborouter.us.ci.evil.test/wallet'), undefined);
   for (const url of ['http://freegg.app/dashboard', 'https://freegg.app.evil.test/', 'https://evil.test/?freegg.app', 'broken']) assert.equal(Core.siteForUrl(url), undefined);
 });
 test('settings preserve disabled sites while rejecting unknown IDs and invalid times', () => {

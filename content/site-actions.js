@@ -325,11 +325,40 @@
     return wait('12ZX API: ищу кнопку или подтверждение отметки за сегодня.');
   }
 
+  function turboRouterClaim(doc) {
+    if (signedOut(doc)) return {kind: 'manual', message: 'Войдите в TurboRouter в открытой вкладке, затем нажмите «Продолжить».'};
+    if (!/^\/wallet\/?$/u.test(pagePath(doc))) return wait('Жду кошелёк TurboRouter.');
+    for (const dialog of doc.querySelectorAll('[role="dialog"], dialog[open]')) {
+      if (visible(dialog, doc) && /security check|complete the security check|安全验证|安全驗證|проверка безопасности|проверку безопасности/iu.test(clean(dialog.textContent))) {
+        return {kind: 'manual', message: 'TurboRouter: завершите проверку безопасности в открытой вкладке и нажмите «Продолжить».'};
+      }
+    }
+    const card = doc.getElementById('daily-free-credits');
+    if (!card || !visible(card, doc)) return wait('Жду раздел ежедневных кредитов TurboRouter в кошельке.');
+    const buttons = controls(doc, card).filter(el => el.matches('button, [role="button"]') && !el.hasAttribute('aria-expanded'));
+    // This disabled button is the current-day status; calendar entries also say "Checked in".
+    if (buttons.some(el => /^(?:checked in|已签到|已簽到|зарегистрирован)$/iu.test(label(el)))) {
+      return {kind: 'done', message: 'TurboRouter: ежедневные кредиты за сегодня получены.'};
+    }
+    const text = clean(card.textContent);
+    if (/link your github account to claim rewards|请绑定 GitHub 账号后领取奖励|請綁定 GitHub 帳號後領取獎勵|привяжите аккаунт GitHub/iu.test(text)) {
+      return {kind: 'manual', message: 'TurboRouter требует привязать GitHub для получения награды. Завершите привязку на сайте и нажмите «Продолжить».'};
+    }
+    if (/failed to fetch checkin status|获取签到状态失败|獲取簽到狀態失敗/iu.test(text)) {
+      return {kind: 'error', message: 'TurboRouter не загрузил статус ежедневных кредитов. Проверьте кошелёк и повторите запуск.'};
+    }
+    const available = buttons.filter(el => !disabled(el) && /^(?:claim daily credits|claim .{1,40} free credits|领取每日额度|领取\s*.{1,40}\s*免费额度|領取每日額度|領取\s*.{1,40}\s*免費額度|получить ежедневные кредиты|получить .{1,40} бесплатных кредитов)$/iu.test(label(el)));
+    const button = unique(available);
+    if (button) return action(button, 'Получаю ежедневные кредиты TurboRouter. Жду подтверждения сайта.');
+    return wait('TurboRouter: жду доступную кнопку или подтверждение ежедневных кредитов.');
+  }
+
   function inspect(siteId, phase, doc, context) {
     if (!doc || !doc.body) return wait('Жду загрузки страницы.');
     if (siteId === 'xingchi') return phase === 'claim' ? claim(doc) : { kind: 'error', message: 'Неизвестный этап получения бонуса.' };
     if (siteId === 'openminds') return phase === 'claim' ? openMindsClaim(doc) : { kind: 'error', message: 'Неизвестный этап получения награды.'};
     if (siteId === 'api12zx') return phase === 'claim' ? api12zxClaim(doc) : { kind: 'error', message: 'Неизвестный этап ежедневной отметки.'};
+    if (siteId === 'turborouter') return phase === 'claim' ? turboRouterClaim(doc) : {kind: 'error', message: 'Неизвестный этап ежедневных кредитов TurboRouter.'};
     if (siteId === 'freegg' || siteId === 'agentrouter') return phase === 'bonus' ? bonus(siteId, doc, context) : authentication(siteId, phase, doc);
     return { kind: 'error', message: 'Этот сайт не поддерживается.' };
   }

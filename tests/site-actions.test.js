@@ -303,6 +303,44 @@ test('12ZX API accepts labels with surrounding amount or status text', () => {
   assert.equal(inspect('api12zx', 'claim', doc).kind, 'done');
 });
 
+const turboCard = (button, extra = '') => '<main><div id="daily-free-credits"><div data-slot="card"><div><button aria-expanded="false"><h3>Daily free credits</h3><span>Claim once per UTC day.</span></button>' + button + '</div>' + extra + '</div></div><button>Buy paid credits</button></main>';
+
+test('TurboRouter claims only in its daily credits card, including translated amount labels', () => {
+  for (const text of ['Claim daily credits', 'Claim $20.00 free credits', '领取每日额度', '领取 $20 免费额度', '領取 $20 免費額度', 'Получить 20,00 $ бесплатных кредитов']) {
+    const doc = page(turboCard('<button id="claim">' + text + '</button>'), 'https://turborouter.us.ci/wallet');
+    const result = inspect('turborouter', 'claim', doc);
+    assert.equal(result.kind, 'action', text);
+    assert.equal(result.element.id, 'claim');
+  }
+});
+
+test('TurboRouter confirms a checked-in button but ignores historical calendar tooltips', () => {
+  for (const text of ['Checked in', '已签到', '已簽到', 'Зарегистрирован']) {
+    const doc = page(turboCard('<button disabled>' + text + '</button>'), 'https://turborouter.us.ci/wallet');
+    assert.equal(inspect('turborouter', 'claim', doc).kind, 'done');
+  }
+  const doc = page(turboCard('<button disabled>Loading...</button>', '<div role="tooltip">Checked in</div>'), 'https://turborouter.us.ci/wallet');
+  assert.equal(inspect('turborouter', 'claim', doc).kind, 'wait');
+});
+
+test('TurboRouter ignores other wallet actions, hidden and ambiguous daily buttons', () => {
+  for (const html of [
+    '<main><button>Claim daily credits</button><button>Top up</button></main>',
+    turboCard('<button disabled>Claim daily credits</button>'),
+    turboCard('<button hidden>Claim daily credits</button>'),
+    turboCard('<button>Claim daily credits</button><button>领取每日额度</button>')
+  ]) assert.equal(inspect('turborouter', 'claim', page(html, 'https://turborouter.us.ci/wallet')).kind, 'wait');
+  assert.equal(inspect('turborouter', 'claim', page(turboCard('<button>Checked in</button>'), 'https://turborouter.us.ci/dashboard')).kind, 'wait');
+});
+
+test('TurboRouter requests manual login, GitHub linkage or security checks and detects status failures', () => {
+  const url = 'https://turborouter.us.ci/wallet';
+  assert.equal(inspect('turborouter', 'claim', page('<form>Login</form>', 'https://turborouter.us.ci/sign-in?redirect=%2Fwallet')).kind, 'manual');
+  assert.equal(inspect('turborouter', 'claim', page(turboCard('<button disabled>Claim daily credits</button>', '<p>Link your GitHub account to claim rewards.</p>'), url)).kind, 'manual');
+  assert.equal(inspect('turborouter', 'claim', page(turboCard('<button disabled>Claim daily credits</button>') + '<div role="dialog"><h2>Security Check</h2><p>Please complete the security check to continue.</p></div>', url)).kind, 'manual');
+  assert.equal(inspect('turborouter', 'claim', page(turboCard('<button disabled>Claim daily credits</button>', '<div role="status">Failed to fetch checkin status</div>'), url)).kind, 'error');
+});
+
 test('loading documents and unsupported phases never report success', () => {
   assert.equal(inspect('xingchi', 'claim', page('<main>Loading…</main>', 'https://xingchiapi.com/dashboard')).kind, 'wait');
   assert.equal(inspect('freegg', 'unknown', page('')).kind, 'error');

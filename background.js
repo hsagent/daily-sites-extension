@@ -86,13 +86,18 @@ function finishJob(state, job, status, message) {
   log(state, message, job.siteId, status === 'error' ? 'error' : status === 'manual' ? 'warning' : 'info');
 }
 async function expireJob(state, job) {
-  if (Date.now() < job.deadline && !(job.siteId === 'api12zx' && Date.now() - job.phaseStartedAt >= CHECKIN_TIMEOUT)) return false;
+  if (Date.now() < job.deadline && !(['api12zx', 'turborouter'].includes(job.siteId) && Date.now() - job.phaseStartedAt >= CHECKIN_TIMEOUT)) return false;
   let reason = 'Время ожидания истекло. Проверьте вкладку сайта и повторите запуск.';
   if (job.phase === 'bonus') reason = 'Вход выполнен; суточное начисление пока не подтверждено журналом.';
   if (job.siteId === 'api12zx') {
     reason = job.claimAttempted
       ? '12ZX API: сайт не подтвердил отметку за 30 секунд после нажатия. Проверьте Dashboard.'
       : '12ZX API: за 30 секунд не появилась доступная кнопка или отметка за сегодня. Проверьте загрузку Dashboard и вход.';
+  }
+  if (job.siteId === 'turborouter') {
+    reason = job.claimAttempted
+      ? 'TurboRouter: сайт не подтвердил получение кредитов за 30 секунд после нажатия. Проверьте кошелёк.'
+      : 'TurboRouter: за 30 секунд не появилась кнопка или отметка получения. Проверьте загрузку кошелька и доступность ежедневных кредитов.';
   }
   finishJob(state, job, 'error', reason);
   await persist(state);
@@ -184,7 +189,7 @@ async function startRun(state, siteIds, source = 'manual') {
   if (state.run?.status === 'running') throw new Error('Текущий запуск ещё выполняется. Дождитесь завершения или остановите его.');
   const ids = Array.isArray(siteIds) ? [...new Set(siteIds)].filter(id => Core.siteById(id)) : state.settings.enabledSites;
   if (!ids.length) throw new Error('Выберите хотя бы один сайт.');
-  state.run = {id: crypto.randomUUID(), source, status: 'running', startedAt: Date.now(), jobs: ids.map(siteId => ({id: crypto.randomUUID(), siteId, phase: ['xingchi', 'openminds', 'api12zx'].includes(siteId) ? 'claim' : 'logout', status: 'pending', message: 'В очереди.'}))};
+  state.run = {id: crypto.randomUUID(), source, status: 'running', startedAt: Date.now(), jobs: ids.map(siteId => ({id: crypto.randomUUID(), siteId, phase: ['xingchi', 'openminds', 'api12zx', 'turborouter'].includes(siteId) ? 'claim' : 'logout', status: 'pending', message: 'В очереди.'}))};
   log(state, source === 'manual' ? 'Запуск кнопкой.' : 'Ежедневный запуск.');
   await persist(state);
   await pump(state);
@@ -210,14 +215,14 @@ async function stepResult(state, message, sender) {
   if (await expireJob(state, job)) return {accepted: false};
   if (!['wait', 'advance', 'done', 'manual', 'error'].includes(message.kind)) return {accepted: false};
   if (message.kind === 'advance' && !Core.validTransition(job.phase, message.nextPhase, job.siteId)) return {accepted: false};
-  if (message.kind === 'done' && job.phase !== (['xingchi', 'openminds', 'api12zx'].includes(job.siteId) ? 'claim' : 'bonus')) return {accepted: false};
+  if (message.kind === 'done' && job.phase !== (['xingchi', 'openminds', 'api12zx', 'turborouter'].includes(job.siteId) ? 'claim' : 'bonus')) return {accepted: false};
   const text = typeof message.message === 'string' ? message.message.slice(0, 500) : 'Жду страницу.';
   if (message.kind === 'wait') {
     if (job.message !== text) { job.message = text; log(state, text, job.siteId); await persist(state); }
     if (message.claimAttempted && job.phase === 'claim') {
       if (job.claimAttempted) return {accepted: false};
       job.claimAttempted = true;
-      if (job.siteId === 'api12zx') job.phaseStartedAt = Date.now();
+      if (['api12zx', 'turborouter'].includes(job.siteId)) job.phaseStartedAt = Date.now();
       await persist(state);
     }
     if (job.phase === 'bonus' && job.siteId === 'freegg' && Date.now() - job.bonusPageStartedAt >= LOG_PAGE_WAIT) {
@@ -276,7 +281,7 @@ async function handleMessage(message, sender) {
       const job = state.run?.jobs.find(item => item.siteId === message.siteId && item.status === 'manual');
       if (!job) throw new Error('Нет задачи, ожидающей ручного входа.');
       job.status = 'running';
-      if (!['xingchi', 'openminds', 'api12zx'].includes(job.siteId) && ['logout', 'login'].includes(job.phase)) job.phase = 'verify';
+      if (!['xingchi', 'openminds', 'api12zx', 'turborouter'].includes(job.siteId) && ['logout', 'login'].includes(job.phase)) job.phase = 'verify';
       job.deadline = Date.now() + JOB_TIMEOUT;
       job.phaseStartedAt = Date.now();
       job.message = 'Проверяю завершённый ручной вход.';
@@ -285,6 +290,10 @@ async function handleMessage(message, sender) {
       state.run.status = 'running';
       delete state.run.finishedAt;
       await persist(state);
+      if (job.siteId === 'turborouter') {
+        await chrome.tabs.update(job.tabId, {url: Core.siteById(job.siteId).url});
+        return view(state);
+      }
       if (job.phase === 'bonus') await openLog(state, job, job.bonusPage || 1, 'Возобновляю проверку журнала после входа.');
       else await dispatch(state, job);
       return view(state);

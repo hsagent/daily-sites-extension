@@ -17,6 +17,6 @@ for (const file of files) {
 }
 const html = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 if (/<script\b(?![^>]*\bsrc=)[^>]*>/i.test(html) || /\son[a-z]+\s*=/i.test(html)) throw new Error('Inline scripts are forbidden by extension CSP');
-const allowed = new Set(['https://freegg.app/*', 'https://agentrouter.org/*', 'https://xingchiapi.com/*', 'https://openminds.one/*', 'https://api.12zx.net/*']);
+const allowed = new Set(['https://freegg.app/*', 'https://agentrouter.org/*', 'https://xingchiapi.com/*', 'https://openminds.one/*', 'https://api.12zx.net/*', 'https://turborouter.us.ci/*']);
 if (manifest.host_permissions.length !== allowed.size || manifest.host_permissions.some(host => !allowed.has(host))) throw new Error('Unexpected host permission');
 console.log(`Manifest and ${files.size} extension files checked.`);
