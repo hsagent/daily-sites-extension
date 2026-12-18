@@ -5,12 +5,12 @@
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
   const SITES = Object.freeze([
-    {id: 'freegg', name: 'FreeGG', host: 'freegg.app', url: 'https://freegg.app/dashboard/overview', task: 'Выход → вход через GitHub'},
-    {id: 'agentrouter', name: 'AgentRouter', host: 'agentrouter.org', url: 'https://agentrouter.org/console', task: 'Выход → вход через GitHub'},
-    {id: 'xingchi', name: 'XingchiAPI', host: 'xingchiapi.com', url: 'https://xingchiapi.com/dashboard', task: 'Ежедневный бонус'},
-    {id: 'openminds', name: 'OpenMinds', host: 'openminds.one', url: 'https://openminds.one/custom/claim', task: 'Ежедневная награда'},
-    {id: 'api12zx', name: '12ZX API', host: 'api.12zx.net', url: 'https://api.12zx.net/dashboard', task: 'Ежедневная отметка'},
-    {id: 'turborouter', name: 'TurboRouter', host: 'turborouter.us.ci', url: 'https://turborouter.us.ci/wallet', task: 'Получение ежедневных кредитов'}
+    {id: 'freegg', name: 'FreeGG', host: 'freegg.app', url: 'https://freegg.app/dashboard/overview', mode: 'auth', task: 'Выход → вход через GitHub → проверка бонуса'},
+    {id: 'agentrouter', name: 'AgentRouter', host: 'agentrouter.org', url: 'https://agentrouter.org/console', mode: 'auth', task: 'Выход → вход через GitHub → проверка бонуса'},
+    {id: 'xingchi', name: 'XingchiAPI', host: 'xingchiapi.com', url: 'https://xingchiapi.com/dashboard', mode: 'claim', task: 'Получение бонуса Daily Check-in'},
+    {id: 'openminds', name: 'OpenMinds', host: 'openminds.one', url: 'https://openminds.one/custom/claim', mode: 'claim', task: 'Получение ежедневной награды'},
+    {id: 'api12zx', name: '12ZX API', host: 'api.12zx.net', url: 'https://api.12zx.net/dashboard', mode: 'claim', claimTimeoutMs: 30_000, task: 'Ежедневная отметка'},
+    {id: 'turborouter', name: 'TurboRouter', host: 'turborouter.us.ci', url: 'https://turborouter.us.ci/wallet', mode: 'claim', claimTimeoutMs: 30_000, task: 'Получение ежедневных кредитов в кошельке'}
   ]);
   const DEFAULT_SETTINGS = Object.freeze({enabledSites: SITES.map(site => site.id), autoRun: false, dailyTime: '09:00', catchUp: true});
   const TERMINAL = new Set(['success', 'error', 'cancelled']);
@@ -48,11 +48,12 @@
     return settings.autoRun && settings.catchUp && settings.enabledSites.length > 0 && lastDate !== localDateKey(now) && now.getTime() >= scheduledToday(settings.dailyTime, now);
   }
   function isTerminal(status) { return TERMINAL.has(status); }
+  function isClaimSite(siteId) { return siteById(siteId)?.mode === 'claim'; }
   function validTransition(current, next, siteId) {
-    if (!['freegg', 'agentrouter'].includes(siteId)) return false;
+    if (siteById(siteId)?.mode !== 'auth') return false;
     if (current === 'verify') return next === (siteId === 'freegg' ? 'wallet' : 'bonus');
     if (current === 'wallet') return siteId === 'freegg' && next === 'bonus';
     return (current === 'logout' && next === 'login') || (current === 'login' && next === 'verify');
   }
-  return {SITES, DEFAULT_SETTINGS, normalizeSettings, siteById, siteForUrl, localDateKey, scheduledToday, nextDailyAt, shouldCatchUp, isTerminal, validTransition};
+  return {SITES, DEFAULT_SETTINGS, normalizeSettings, siteById, siteForUrl, isClaimSite, localDateKey, scheduledToday, nextDailyAt, shouldCatchUp, isTerminal, validTransition};
 });

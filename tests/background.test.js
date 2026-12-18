@@ -107,6 +107,10 @@ async function createWorker(initial = {}, options = {}) {
         operations.push({ type: 'tabs.update', id, details: clone(details), state: clone(storage) });
         return clone(tabs.get(id));
       },
+      async reload(id) {
+        if (!tabs.has(id)) throw new Error('No tab with id');
+        operations.push({ type: 'tabs.reload', id, url: tabs.get(id).url, state: clone(storage) });
+      },
       async get(id) {
         if (!tabs.has(id)) throw new Error('No tab with id');
         return clone(tabs.get(id));
@@ -499,9 +503,11 @@ test('FreeGG checks for delayed credits without repeating login if the wallet st
   worker.setNow(job.bonusPageStartedAt + 10_000);
   await worker.result(job, 'wait');
   const urls = worker.operations.filter(op => op.type === 'tabs.update').map(op => op.details.url);
-  assert.equal(urls.length, 3);
-  assert.equal(urls[1], urls[2]);
-  assert.equal(new URL(urls[2]).searchParams.get('page'), '1');
+  const reloads = worker.operations.filter(op => op.type === 'tabs.reload');
+  assert.equal(urls.length, 2);
+  assert.equal(reloads.length, 1);
+  assert.equal(reloads[0].url, urls[1]);
+  assert.equal(new URL(reloads[0].url).searchParams.get('page'), '1');
   await worker.result(await worker.activeJob(), 'done');
   assert.equal(worker.storage.run.jobs[0].status, 'success');
 });
@@ -652,4 +658,65 @@ test('OPEN_SITE focuses the tracked OAuth tab without restarting its URL', { tim
   assert.equal(worker.tabs.get(job.tabId).active, true);
   assert.equal(worker.tabs.get(job.tabId).url, githubUrl);
   assert.equal(worker.tabs.size, 1);
+});
+
+test('bonus phase redirects off-log pages with a retry cap and does not hijack login pages', { timeout: 4000 }, async () => {
+  const worker = await createWorker();
+  await worker.message('START_RUN', { siteIds: ['agentrouter'] });
+  for (const nextPhase of ['login', 'verify', 'bonus']) {
+    assert.equal((await worker.result(await worker.activeJob(), 'advance', { nextPhase })).accepted, true);
+  }
+  const job = await worker.activeJob();
+  const logNavs = () => worker.operations.filter(op => op.type === 'tabs.update' && op.details.url === 'https://agentrouter.org/console/log').length;
+  const initialNavs = logNavs();
+
+  // If the tab lands back on /console during bonus phase, dispatch navigates to /console/log (up to 2 times).
+  worker.tabs.get(job.tabId).url = 'https://agentrouter.org/console';
+  await worker.message('PAGE_READY', { siteId: 'agentrouter' }, worker.sender(job));
+  assert.equal(logNavs(), initialNavs + 1);
+
+  worker.tabs.get(job.tabId).url = 'https://agentrouter.org/console';
+  await worker.message('PAGE_READY', { siteId: 'agentrouter' }, worker.sender(job));
+  assert.equal(logNavs(), initialNavs + 2);
+
+  // Third drift is capped so it cannot loop forever.
+  worker.tabs.get(job.tabId).url = 'https://agentrouter.org/console';
+  await worker.message('PAGE_READY', { siteId: 'agentrouter' }, worker.sender(job));
+  assert.equal(logNavs(), initialNavs + 2);
+
+  // A login page during bonus phase is never hijacked by bonus navigation.
+  const loginWorker = await createWorker();
+  await loginWorker.message('START_RUN', { siteIds: ['agentrouter'] });
+  for (const nextPhase of ['login', 'verify', 'bonus']) {
+    assert.equal((await loginWorker.result(await loginWorker.activeJob(), 'advance', { nextPhase })).accepted, true);
+  }
+  const loginJob = await loginWorker.activeJob();
+  const beforeLoginNavs = loginWorker.operations.filter(op => op.type === 'tabs.update' && op.details.url).length;
+  loginWorker.tabs.get(loginJob.tabId).url = 'https://agentrouter.org/login';
+  await loginWorker.message('PAGE_READY', { siteId: 'agentrouter' }, loginWorker.sender(loginJob));
+  const afterLoginNavs = loginWorker.operations.filter(op => op.type === 'tabs.update' && op.details.url).length;
+  assert.equal(afterLoginNavs, beforeLoginNavs);
+});
+
+test('RESUME_JOB recovers when the manual tab was closed and navigates claim sites back to target URL', { timeout: 4000 }, async () => {
+  const worker = await createWorker();
+  await worker.message('START_RUN', { siteIds: ['openminds'] });
+  const job = await worker.activeJob();
+  await worker.result(job, 'manual', { message: 'Sign in to OpenMinds' });
+  worker.tabs.delete(job.tabId);
+  const resumed = await worker.message('RESUME_JOB', { siteId: 'openminds' });
+  assert.equal(resumed.ok, true);
+  const active = await worker.activeJob();
+  assert.equal(active.phase, 'claim');
+  assert.notEqual(active.tabId, job.tabId);
+  assert.equal(worker.tabs.get(active.tabId).url, siteUrls.openminds);
+
+  const apiWorker = await createWorker();
+  await apiWorker.message('START_RUN', { siteIds: ['api12zx'] });
+  const apiJob = await apiWorker.activeJob();
+  await apiWorker.result(apiJob, 'manual', { message: 'Sign in to 12ZX' });
+  apiWorker.tabs.get(apiJob.tabId).url = 'https://api.12zx.net/profile';
+  const apiResumed = await apiWorker.message('RESUME_JOB', { siteId: 'api12zx' });
+  assert.equal(apiResumed.ok, true);
+  assert.equal(apiWorker.tabs.get(apiJob.tabId).url, siteUrls.api12zx);
 });

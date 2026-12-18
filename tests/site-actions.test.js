@@ -262,6 +262,15 @@ test('OpenMinds already claimed state completes without another click', () => {
   const result = inspect('openminds', 'claim', doc);
   assert.equal(result.kind, 'done');
   assert.equal(result.element, undefined);
+  for (const label of ['Daily quota is full', 'Claimed today']) {
+    const enDoc = openMindsPage(`<h2>Daily Free Quota</h2><span id="avail">${label}</span><button id="b1" disabled>Tomorrow</button>`);
+    assert.equal(inspect('openminds', 'claim', enDoc).kind, 'done', label);
+  }
+});
+
+test('OpenMinds requests manual login when redirected to login page or shown a login form', () => {
+  assert.equal(inspect('openminds', 'claim', page('<form><input type="password"></form>', 'https://openminds.one/login')).kind, 'manual');
+  assert.equal(inspect('openminds', 'claim', page('<form><input type="password"><button>Sign in</button></form>', 'https://openminds.one/custom/claim')).kind, 'manual');
 });
 
 test('OpenMinds waits for a positive amount and ignores unexpected iframe or page', () => {

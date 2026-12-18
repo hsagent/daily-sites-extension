@@ -4,7 +4,6 @@ const Core = DailyCore;
 const DAILY_ALARM = 'daily-run';
 const HEARTBEAT = 'run-heartbeat';
 const JOB_TIMEOUT = 5 * 60 * 1000;
-const CHECKIN_TIMEOUT = 30_000;
 const LOG_PAGE_WAIT = 10_000;
 let serial = Promise.resolve();
 function enqueue(work) {
@@ -37,14 +36,22 @@ function activeJob(state) { return state.run?.jobs.find(job => job.status === 'r
 function logUrl(job) {
   return job.siteId === 'freegg' ? `https://freegg.app/usage-logs/common?page=${job.bonusPage || 1}&pageSize=100` : 'https://agentrouter.org/console/log';
 }
-async function openLog(state, job, page, message) {
+async function openLog(state, job, page, message, resetAttempts = true) {
   job.phase = 'bonus';
   job.bonusPage = page;
   job.bonusPageStartedAt = Date.now();
+  if (resetAttempts) job.bonusNavAttempts = 0;
   job.message = message;
   log(state, message, job.siteId);
   await persist(state);
-  await chrome.tabs.update(job.tabId, {url: logUrl(job)});
+  const target = logUrl(job);
+  let currentUrl;
+  try { currentUrl = (await chrome.tabs.get(job.tabId))?.url; } catch {}
+  if (currentUrl === target && typeof chrome.tabs.reload === 'function') {
+    await chrome.tabs.reload(job.tabId);
+  } else {
+    await chrome.tabs.update(job.tabId, {url: target});
+  }
 }
 async function nextFreeggPage(state, job) {
   // A late credit appears on page one, even after the scan has moved on.
@@ -68,6 +75,18 @@ function onBonusPage(siteId, rawUrl) {
     return siteId === 'freegg' ? /^\/usage-logs\/common(?:\/|$)/u.test(url.pathname) : /^\/console\/log(?:\/|$)/u.test(url.pathname);
   } catch { return false; }
 }
+function isLoginUrl(rawUrl) {
+  try {
+    return /\/(?:login|signin|sign-in|auth\/(?:login|signin|sign-in))(?:\/|$)/iu.test(new URL(rawUrl).pathname);
+  } catch { return false; }
+}
+function sameSitePath(targetUrl, currentUrl) {
+  try {
+    const target = new URL(targetUrl);
+    const current = new URL(currentUrl);
+    return target.origin === current.origin && target.pathname.replace(/\/+$/u, '') === current.pathname.replace(/\/+$/u, '');
+  } catch { return false; }
+}
 function urlBonusPage(rawUrl) {
   try {
     const page = Number(new URL(rawUrl).searchParams.get('page'));
@@ -86,7 +105,8 @@ function finishJob(state, job, status, message) {
   log(state, message, job.siteId, status === 'error' ? 'error' : status === 'manual' ? 'warning' : 'info');
 }
 async function expireJob(state, job) {
-  if (Date.now() < job.deadline && !(['api12zx', 'turborouter'].includes(job.siteId) && Date.now() - job.phaseStartedAt >= CHECKIN_TIMEOUT)) return false;
+  const claimTimeout = Core.siteById(job.siteId)?.claimTimeoutMs;
+  if (Date.now() < job.deadline && !(claimTimeout && Date.now() - job.phaseStartedAt >= claimTimeout)) return false;
   let reason = 'Время ожидания истекло. Проверьте вкладку сайта и повторите запуск.';
   if (job.phase === 'bonus') reason = 'Вход выполнен; суточное начисление пока не подтверждено журналом.';
   if (job.siteId === 'api12zx') {
@@ -167,9 +187,15 @@ async function dispatch(state, job) {
     return;
   }
   if (tab.status === 'loading') return;
-  if (job.phase === 'bonus' && onBonusPage(job.siteId, tab.url)) {
+  if (job.phase === 'bonus') {
     const requestedPage = job.bonusPage || 1;
-    if (job.siteId === 'freegg' && !job.bonusExhausted && requestedPage > 1 && urlBonusPage(tab.url) < requestedPage) {
+    if (!onBonusPage(job.siteId, tab.url)) {
+      if (!isLoginUrl(tab.url) && (job.bonusNavAttempts || 0) < 2) {
+        job.bonusNavAttempts = (job.bonusNavAttempts || 0) + 1;
+        await openLog(state, job, requestedPage, job.message || 'Открываю журнал для проверки суточного начисления.', false);
+        return;
+      }
+    } else if (job.siteId === 'freegg' && !job.bonusExhausted && requestedPage > 1 && urlBonusPage(tab.url) < requestedPage) {
       job.bonusExhausted = true;
       await persist(state);
     }
@@ -189,7 +215,7 @@ async function startRun(state, siteIds, source = 'manual') {
   if (state.run?.status === 'running') throw new Error('Текущий запуск ещё выполняется. Дождитесь завершения или остановите его.');
   const ids = Array.isArray(siteIds) ? [...new Set(siteIds)].filter(id => Core.siteById(id)) : state.settings.enabledSites;
   if (!ids.length) throw new Error('Выберите хотя бы один сайт.');
-  state.run = {id: crypto.randomUUID(), source, status: 'running', startedAt: Date.now(), jobs: ids.map(siteId => ({id: crypto.randomUUID(), siteId, phase: ['xingchi', 'openminds', 'api12zx', 'turborouter'].includes(siteId) ? 'claim' : 'logout', status: 'pending', message: 'В очереди.'}))};
+  state.run = {id: crypto.randomUUID(), source, status: 'running', startedAt: Date.now(), jobs: ids.map(siteId => ({id: crypto.randomUUID(), siteId, phase: Core.isClaimSite(siteId) ? 'claim' : 'logout', status: 'pending', message: 'В очереди.'}))};
   log(state, source === 'manual' ? 'Запуск кнопкой.' : 'Ежедневный запуск.');
   await persist(state);
   await pump(state);
@@ -215,14 +241,14 @@ async function stepResult(state, message, sender) {
   if (await expireJob(state, job)) return {accepted: false};
   if (!['wait', 'advance', 'done', 'manual', 'error'].includes(message.kind)) return {accepted: false};
   if (message.kind === 'advance' && !Core.validTransition(job.phase, message.nextPhase, job.siteId)) return {accepted: false};
-  if (message.kind === 'done' && job.phase !== (['xingchi', 'openminds', 'api12zx', 'turborouter'].includes(job.siteId) ? 'claim' : 'bonus')) return {accepted: false};
+  if (message.kind === 'done' && job.phase !== (Core.isClaimSite(job.siteId) ? 'claim' : 'bonus')) return {accepted: false};
   const text = typeof message.message === 'string' ? message.message.slice(0, 500) : 'Жду страницу.';
   if (message.kind === 'wait') {
     if (job.message !== text) { job.message = text; log(state, text, job.siteId); await persist(state); }
     if (message.claimAttempted && job.phase === 'claim') {
       if (job.claimAttempted) return {accepted: false};
       job.claimAttempted = true;
-      if (['api12zx', 'turborouter'].includes(job.siteId)) job.phaseStartedAt = Date.now();
+      if (Core.siteById(job.siteId)?.claimTimeoutMs) job.phaseStartedAt = Date.now();
       await persist(state);
     }
     if (job.phase === 'bonus' && job.siteId === 'freegg' && Date.now() - job.bonusPageStartedAt >= LOG_PAGE_WAIT) {
@@ -281,7 +307,7 @@ async function handleMessage(message, sender) {
       const job = state.run?.jobs.find(item => item.siteId === message.siteId && item.status === 'manual');
       if (!job) throw new Error('Нет задачи, ожидающей ручного входа.');
       job.status = 'running';
-      if (!['xingchi', 'openminds', 'api12zx', 'turborouter'].includes(job.siteId) && ['logout', 'login'].includes(job.phase)) job.phase = 'verify';
+      if (!Core.isClaimSite(job.siteId) && ['logout', 'login'].includes(job.phase)) job.phase = 'verify';
       job.deadline = Date.now() + JOB_TIMEOUT;
       job.phaseStartedAt = Date.now();
       job.message = 'Проверяю завершённый ручной вход.';
@@ -289,9 +315,19 @@ async function handleMessage(message, sender) {
       delete job.finishedAt;
       state.run.status = 'running';
       delete state.run.finishedAt;
+      const site = Core.siteById(job.siteId);
+      let tab = null;
+      if (job.tabId) {
+        try { tab = await chrome.tabs.get(job.tabId); } catch {}
+      }
+      if (!tab) {
+        tab = await locateTab(site);
+        job.tabId = tab.id;
+        job.originalTabId = tab.id;
+      }
       await persist(state);
-      if (job.siteId === 'turborouter') {
-        await chrome.tabs.update(job.tabId, {url: Core.siteById(job.siteId).url});
+      if (Core.isClaimSite(job.siteId) && !sameSitePath(site.url, tab.url)) {
+        await chrome.tabs.update(job.tabId, {url: site.url});
         return view(state);
       }
       if (job.phase === 'bonus') await openLog(state, job, job.bonusPage || 1, 'Возобновляю проверку журнала после входа.');

@@ -3,6 +3,7 @@
 
   const core = globalThis.DailyCore;
   const elements = {
+    sitesSummary: document.getElementById("sites-summary"),
     sites: document.getElementById("sites"),
     notice: document.getElementById("notice"),
     runStatus: document.getElementById("run-status"),
@@ -26,14 +27,6 @@
     success: "Выполнено",
     error: "Ошибка",
     cancelled: "Остановлено",
-  };
-  const taskLabels = {
-    freegg: "Выход → вход через GitHub → проверка бонуса",
-    agentrouter: "Выход → вход через GitHub → проверка бонуса",
-    xingchi: "Получение бонуса Daily Check-in",
-    openminds: "Получение ежедневной награды",
-    api12zx: "Ежедневная отметка",
-    turborouter: "Получение ежедневных кредитов в кошельке",
   };
   let currentState = null;
   let settingsLoaded = false;
@@ -221,7 +214,21 @@
     }
   }
 
+  function formatSitesCount(count) {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    const word = mod10 === 1 && mod100 !== 11
+      ? "сайт"
+      : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+        ? "сайта"
+        : "сайтов";
+    return `${count} ${word} · один запуск`;
+  }
+
   function buildSites() {
+    if (elements.sitesSummary) {
+      elements.sitesSummary.textContent = formatSitesCount(core.SITES.length);
+    }
     for (const site of core.SITES) {
       const card = makeElement("article", "site");
       const top = makeElement("div", "site-top");
@@ -234,7 +241,7 @@
       label.append(choice, makeElement("span", "site-name", site.name));
       const status = makeElement("span", "site-status", "Не запущено");
       top.append(label, status);
-      const task = makeElement("p", "site-task", taskLabels[site.id] || site.task);
+      const task = makeElement("p", "site-task", site.task);
       const message = makeElement("p", "site-message");
       message.hidden = true;
       const actions = makeElement("div", "site-actions");

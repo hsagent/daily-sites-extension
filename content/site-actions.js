@@ -270,6 +270,7 @@
   }
 
   function openMindsClaim(doc) {
+    if (signedOut(doc)) return {kind: 'manual', message: 'Войдите в OpenMinds в открытой вкладке, затем нажмите «Продолжить».'};
     if (pagePath(doc) !== '/custom/claim') return wait('Жду страницу ежедневной награды OpenMinds.');
     const frame = [...doc.querySelectorAll('iframe')].find(candidate => {
       try { return new URL(candidate.src, doc.location.href).origin === doc.location.origin && new URL(candidate.src, doc.location.href).pathname === '/claim/'; }
@@ -289,7 +290,7 @@
     if (!button || !visible(button, claimDoc)) return wait('Жду кнопку получения дневного лимита OpenMinds.');
     const availableText = clean(claimDoc.querySelector('#avail')?.textContent);
     const statusText = clean(claimDoc.querySelector('#m1')?.textContent);
-    if (/今日额度已补满|daily\s+quota\s+(?:is\s+)?full|claimed\s+today|已领取/u.test(availableText + ' ' + statusText) || /^明天再来$/u.test(label(button))) {
+    if (/今日额度已补满|daily\s+quota\s+(?:is\s+)?full|claimed\s+today|已领取/iu.test(availableText + ' ' + statusText) || /^明天再来$/u.test(label(button))) {
       return {kind: 'done', message: 'Ежедневная награда OpenMinds уже получена. Страница показывает, что дневной лимит пополнен.'};
     }
     if (disabled(button)) return wait('Кнопка OpenMinds пока недоступна. Жду подтверждение награды.');

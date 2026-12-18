@@ -38,3 +38,12 @@ test('success cannot bypass login and bonus verification transitions', () => {
   assert.equal(Core.validTransition('verify', 'bonus', 'agentrouter'), true);
   assert.equal(Core.validTransition('claim', 'verify', 'xingchi'), false);
 });
+test('site metadata classifies auth and claim sites consistently', () => {
+  assert.equal(Core.isClaimSite('freegg'), false);
+  assert.equal(Core.isClaimSite('agentrouter'), false);
+  for (const id of ['xingchi', 'openminds', 'api12zx', 'turborouter']) {
+    assert.equal(Core.isClaimSite(id), true, id);
+    assert.equal(Core.siteById(id).mode, 'claim', id);
+  }
+  assert.equal(Core.isClaimSite('unknown'), false);
+});
